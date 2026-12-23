@@ -1,4 +1,4 @@
-import { PassThrough } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { arrayifyStream } from 'arrayify-stream';
 import 'jest-rdf';
 import { DataFactory } from 'rdf-data-factory';
@@ -865,6 +865,39 @@ describe('SparqlXmlParser', () => {
     </result>
   </results>
 </sparql>`)))).rejects.toThrow(`The predicate in a quoted triple on line 18 was already defined before`);
+    });
+
+    describe('with characters split across chunks', () => {
+      const text = `<?xml version="1.0"?>
+<sparql xmlns="http://www.w3.org/2005/sparql-results#">
+  <head><variable name="é"/></head>
+  <results><result><binding name="é"><literal>é → 𝄞</literal></binding></result></results>
+</sparql>`;
+      const document = Buffer.from(text);
+      const bindings = [{ '?é': DF.literal('é → 𝄞') }];
+
+      it('should parse a character split in two chunks', async() => {
+        const split = document.indexOf('→') + 1;
+        await expect(parseChunks([ document.subarray(0, split), document.subarray(split) ])).resolves.toEqual(bindings);
+      });
+
+      it('should parse characters split in chunks of one byte', async() => {
+        const bytes = [ ...document ].map(byte => Buffer.from([ byte ]));
+        await expect(parseChunks(bytes)).resolves.toEqual(bindings);
+      });
+
+      it('should parse a surrogate pair split in two string chunks', async() => {
+        const split = text.indexOf('𝄞') + 1;
+        await expect(parseChunks([ text.slice(0, split), text.slice(split) ])).resolves.toEqual(bindings);
+      });
+
+      it('should error on an incomplete character at the end', async() => {
+        await expect(parseChunks([ document, Buffer.from('→').subarray(0, 1) ])).rejects.toBeTruthy();
+      });
+
+      function parseChunks(chunks: (Buffer | string)[]): Promise<any[]> {
+        return arrayifyStream(parser.parseXmlResultsStream(Readable.from(chunks)));
+      }
     });
   });
 
