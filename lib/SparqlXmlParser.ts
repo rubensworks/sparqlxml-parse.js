@@ -50,6 +50,8 @@ export class SparqlXmlParser {
     sparqlResponseStream.on('error', errorListener);
 
     const parser = new SaxesParser();
+    // Retains incomplete characters at the end of a chunk until the next chunk arrives
+    const decoder = new TextDecoder();
     const stack: string[] = [];
     let variablesFound = false;
     let resultsFound = false;
@@ -183,7 +185,11 @@ export class SparqlXmlParser {
       .pipe(new Transform({
         objectMode: true,
         transform(chunk: any, encoding: string, callback: (error?: Error | null, data?: any) => void) {
-          parser.write(chunk);
+          parser.write(typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true }));
+          callback();
+        },
+        flush(callback: (error?: Error | null, data?: any) => void) {
+          parser.write(decoder.decode());
           callback();
         },
       }));
